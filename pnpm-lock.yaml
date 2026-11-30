@@ -189,8 +189,8 @@ importers:
         specifier: ^3.8.1
         version: 3.9.10
       sampo:
-        specifier: 0.24.0
-        version: 0.24.0
+        specifier: 0.24.1
+        version: 0.24.1
 
   packages/hand-matrix:
     devDependencies:
@@ -337,32 +337,32 @@ packages:
   '@blazediff/core@1.10.0':
     resolution: {integrity: sha512-AOQff0zgR7cGsZL+4E7hVkmujoPUpm0J9xzWGWZj5wCjd3gmxESXAPfKyuzs93VdpQNFhHlBhfOjrcZ+XTERtQ==}
 
-  '@bruits/sampo-darwin-arm64@0.24.0':
-    resolution: {integrity: sha512-83jriIIg6YrkpcdhUpp8PBaEJCOxLGww68x/TTr9Fwxld+dPRAP+xsVEicWoxntoA3c9+rWw+qPUaCJz+tT4Hg==}
+  '@bruits/sampo-darwin-arm64@0.24.1':
+    resolution: {integrity: sha512-wEaaAuUsQVDNIPqL8rZ5Xza74mAfj/N2fmKzpoT8bunzu2qs8luByZMQFA9dfNfx7Kv1dBUyHwv9lWE6WcRhZQ==}
     cpu: [arm64]
     os: [darwin]
     hasBin: true
 
-  '@bruits/sampo-darwin-x64@0.24.0':
-    resolution: {integrity: sha512-4ctAs8WrStdCSAguxikVRKz2s04XTaceIYpGxLwFCfQPhf+1ZPyKiPPN44sxB5U2ydzp+/g0n+r/s4JehVWHsg==}
+  '@bruits/sampo-darwin-x64@0.24.1':
+    resolution: {integrity: sha512-CvVTEU4AuNP4JY/IUyDQlr5R/6ntlY2G0dFpvsdBfMyNf1x1VDi4aH2YO/VhqjfdxelXMT0eFBslFiadTQyBYw==}
     cpu: [x64]
     os: [darwin]
     hasBin: true
 
-  '@bruits/sampo-linux-arm64@0.24.0':
-    resolution: {integrity: sha512-tY+FTHQaZ0M4SefoCvYCd867tKkfb6nyWLkJjhfgZy9Y8nngG59wiBqyMwIlMnLBn7LMAfjgYwPOozt7utJraw==}
+  '@bruits/sampo-linux-arm64@0.24.1':
+    resolution: {integrity: sha512-LJp36oXs3zQML8C/V8mBjgiSfDL/zrGiQybymDYd5Qa+7FBZAUEFKJEcxfyjHDSN6YJ/ncPejevlLHwEaEMy5A==}
     cpu: [arm64]
     os: [linux]
     hasBin: true
 
-  '@bruits/sampo-linux-x64@0.24.0':
-    resolution: {integrity: sha512-pDa5XDm6Re0ARlyHIyQ6Y7PbtWoZBy+d4DIbYtLuCH5tw7cgkVOwWma8bcCwrh1r9W/pTf8xIqQWAXZNeYLxyw==}
+  '@bruits/sampo-linux-x64@0.24.1':
+    resolution: {integrity: sha512-UqXW4IAsahl/SjJYLafe0tGGYoL1ET9mnleeAd+xtSl6eFbozPDFZyTEig4F5C0voPuf6UKnCd++1rpRtU/vEg==}
     cpu: [x64]
     os: [linux]
     hasBin: true
 
-  '@bruits/sampo-win32-x64@0.24.0':
-    resolution: {integrity: sha512-3Cq00SS+pVb4jNO3ThjHSqq/ZPlm8xNDOgVyBMMYIRz2vn1jqr+IhVzOwy2IPWOViE4ODjb/4zTgN4Z/2exmeQ==}
+  '@bruits/sampo-win32-x64@0.24.1':
+    resolution: {integrity: sha512-j/9nKc0I1F12vihDuOIhxTs31+LhyyDjVF+YP4bmASPUS8u/mmHzbsyv/uRuoS3jLDXea/gdZQUrdKqix8NV3A==}
     cpu: [x64]
     os: [win32]
     hasBin: true
@@ -1631,8 +1631,8 @@ packages:
     resolution: {integrity: sha512-DPe5pVFaAsinSaV6QjQ6gdiedWDcRCbUuiQfQa2wmWV7+xC9bGulGI8+TdRmoFkAPaBXk8CrAbnlY2ISniJ47Q==}
     engines: {node: '>=18'}
 
-  sampo@0.24.0:
-    resolution: {integrity: sha512-IK6zOS/T70bZG5fwAtcjZDtnXe/Y5/5Ye4pKIE/lg0G6BPC8peBrgfSE9ltvzeeEn9V4kcv9FW74W8AZ5NIigA==}
+  sampo@0.24.1:
+    resolution: {integrity: sha512-wsYROEvh7g/I4fHjbCfw1GQ/wdgaOKyhJMFUTDxXFCGDLfyPHPk5m1iX7k/rNp5BioN1RMUEyeBR6AOiaSpNjg==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -2037,19 +2037,19 @@ snapshots:
 
   '@blazediff/core@1.10.0': {}
 
-  '@bruits/sampo-darwin-arm64@0.24.0':
+  '@bruits/sampo-darwin-arm64@0.24.1':
     optional: true
 
-  '@bruits/sampo-darwin-x64@0.24.0':
+  '@bruits/sampo-darwin-x64@0.24.1':
     optional: true
 
-  '@bruits/sampo-linux-arm64@0.24.0':
+  '@bruits/sampo-linux-arm64@0.24.1':
     optional: true
 
-  '@bruits/sampo-linux-x64@0.24.0':
+  '@bruits/sampo-linux-x64@0.24.1':
     optional: true
 
-  '@bruits/sampo-win32-x64@0.24.0':
+  '@bruits/sampo-win32-x64@0.24.1':
     optional: true
 
   '@emnapi/core@1.11.0':
@@ -3116,13 +3116,13 @@ snapshots:
 
   run-applescript@7.1.0: {}
 
-  sampo@0.24.0:
+  sampo@0.24.1:
     optionalDependencies:
-      '@bruits/sampo-darwin-arm64': 0.24.0
-      '@bruits/sampo-darwin-x64': 0.24.0
-      '@bruits/sampo-linux-arm64': 0.24.0
-      '@bruits/sampo-linux-x64': 0.24.0
-      '@bruits/sampo-win32-x64': 0.24.0
+      '@bruits/sampo-darwin-arm64': 0.24.1
+      '@bruits/sampo-darwin-x64': 0.24.1
+      '@bruits/sampo-linux-arm64': 0.24.1
+      '@bruits/sampo-linux-x64': 0.24.1
+      '@bruits/sampo-win32-x64': 0.24.1
 
   scheduler@0.28.0: {}
 
