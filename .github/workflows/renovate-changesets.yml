@@ -59,6 +59,9 @@ jobs:
       # workflows, so CI doesn't rerun on this commit.
       - name: Commit and push
         run: |
+          # Git doesn't track empty directories, so after a release the
+          # directory may not exist; create it so `git add` doesn't fail.
+          mkdir -p .sampo/changesets
           git add -A .sampo/changesets
           if git diff --cached --quiet; then
             echo "Changesets already up to date"
