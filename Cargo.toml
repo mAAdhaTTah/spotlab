@@ -5,7 +5,6 @@ members = ["crates/*"]
 [workspace.package]
 license = "MIT"
 repository = "https://github.com/mAAdhaTTah/spotlab"
-homepage = "https://github.com/mAAdhaTTah/spotlab"
 edition = "2021"
 
 [profile.release]
