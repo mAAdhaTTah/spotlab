@@ -3,11 +3,19 @@ use rstest::rstest;
 
 use std::collections::HashSet;
 
-use super::{Hand, HandFrequency, Range, RangeParseError, COMBOS, RANKS, WEIGHT_TOLERANCE};
+use super::{
+    parse_cards, Card, CardParseError, Hand, HandFrequency, Range, RangeParseError, Rank, Suit,
+    COMBOS, RANKS, SUITS, WEIGHT_TOLERANCE,
+};
+
+/// A hand from a known-good token, in either card order.
+fn h(token: &str) -> Hand {
+    Hand::parse(token).unwrap_or_else(|err| panic!("{token} should parse: {err}"))
+}
 
 fn hf(hand: &str, frequency: f64) -> HandFrequency {
     HandFrequency {
-        hand: Hand::canonicalize(hand),
+        hand: h(hand),
         frequency,
     }
 }
@@ -19,22 +27,22 @@ fn suitless_combo_in_full_range_is_not_dropped() {
     let range = "AA,KK,QQ,JJ,TT,99,88:0.5,AK,AQ,AJs,ATs,A9s,A5s,A4s,KQs,KQo:0.5,KJs,KTs,QJs,QTs:0.5,76s:0.25,65s:0.25,54s:0.25";
     let parsed = Range::parse(range).unwrap();
     assert_eq!(
-        parsed.hand_frequency("AhKh"),
+        parsed.hand_frequency(&h("AhKh")),
         1.0,
         "AK suited should be in range"
     );
     assert_eq!(
-        parsed.hand_frequency("AhKd"),
+        parsed.hand_frequency(&h("AhKd")),
         1.0,
         "AK offsuit should be in range"
     );
     assert_eq!(
-        parsed.hand_frequency("AhQh"),
+        parsed.hand_frequency(&h("AhQh")),
         1.0,
         "AQ suited should be in range"
     );
     assert_eq!(
-        parsed.hand_frequency("AhQd"),
+        parsed.hand_frequency(&h("AhQd")),
         1.0,
         "AQ offsuit should be in range"
     );
@@ -58,7 +66,10 @@ fn suitless_combo_in_full_range_is_not_dropped() {
 // An explicit `:0` entry is dropped at parse time, so it reads back as absent.
 #[case::zero_frequency_dropped("AKs:0", "AhKh", 0.0)]
 fn parse_resolves_hand_frequency(#[case] range: &str, #[case] hand: &str, #[case] expected: f64) {
-    assert_eq!(Range::parse(range).unwrap().hand_frequency(hand), expected);
+    assert_eq!(
+        Range::parse(range).unwrap().hand_frequency(&h(hand)),
+        expected
+    );
 }
 
 #[rstest]
@@ -67,7 +78,7 @@ fn parse_resolves_hand_frequency(#[case] range: &str, #[case] hand: &str, #[case
 #[case::surrounding_whitespace("  AA  ")]
 fn parse_tolerates_surrounding_separators(#[case] range: &str) {
     // `AA` expands to its 6 canonical pair hands; `AdAh` is one of them.
-    assert_eq!(Range::parse(range).unwrap().hand_frequency("AdAh"), 1.0);
+    assert_eq!(Range::parse(range).unwrap().hand_frequency(&h("AdAh")), 1.0);
 }
 
 #[rstest]
@@ -159,9 +170,9 @@ fn combo_token_mixed_with_suit_specific_hand_token_round_trips() {
     let rendered = range.to_string();
     assert_eq!(rendered, "QQ,AsKh:0.75");
     assert_eq!(Range::parse(&rendered).unwrap(), range);
-    assert_eq!(range.hand_frequency("QhQs"), 1.0);
-    assert_eq!(range.hand_frequency("AsKh"), 0.75);
-    assert_eq!(range.hand_frequency("AhKh"), 0.0);
+    assert_eq!(range.hand_frequency(&h("QhQs")), 1.0);
+    assert_eq!(range.hand_frequency(&h("AsKh")), 0.75);
+    assert_eq!(range.hand_frequency(&h("AhKh")), 0.0);
 }
 
 #[rstest]
@@ -201,41 +212,203 @@ fn empty_constructor_serializes_to_empty_string() {
     assert!(Range::default().is_empty());
 }
 
-// The solver's `show_hand_order` lists a pair's two cards highest-suit-first (the reverse of the
-// crate's canonical lowest-suit-first key); `Hand::canonicalize` normalizes them so the
-// direct hand-key lookup in `append_solver_weight` finds the weight instead of silently emitting
-// `0`.
+// `Hand::parse` canonicalizes either card order: the higher rank first, and for a pair the lower
+// suit first. The solver's `show_hand_order` lists a pair highest-suit-first (`2d2c`), so its
+// labels parse to the same key `Range::parse` produces.
 #[rstest]
 #[case::pair_reversed("2d2c", "2c2d")]
 #[case::pair_reversed_high("AsAh", "AhAs")]
 #[case::pair_reversed_mid("AhAd", "AdAh")]
-// Non-pair tokens are already in canonical order (higher rank first), so they pass through.
 #[case::suited_unchanged("3c2c", "3c2c")]
+#[case::suited_reversed("2c3c", "3c2c")]
 #[case::offsuit_unchanged("AsKh", "AsKh")]
-// A malformed token has no canonical form and passes through unchanged.
-#[case::malformed_passthrough("not-a-hand", "not-a-hand")]
-fn canonicalize_normalizes_solver_tokens(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(Hand::canonicalize(input), expected);
-}
-
-// `Hand::parse` canonicalizes a pair's suit order (`AsAh` → `AhAs`) and rejects a malformed token
-// rather than passing it through, unlike `canonicalize`.
-#[rstest]
-#[case::pair_reversed("AsAh", "AhAs")]
-#[case::offsuit_unchanged("AsKh", "AsKh")]
+#[case::offsuit_reversed("KhAs", "AsKh")]
 fn hand_parse_canonicalizes(#[case] input: &str, #[case] expected: &str) {
-    assert_eq!(Hand::parse(input).expect("valid hand"), expected);
+    assert_eq!(h(input).to_string(), expected);
 }
 
 #[rstest]
-#[case::not_a_hand("ZZZZ")]
-#[case::too_short("AK")]
-#[case::over_long("AsKhQd")]
-fn hand_parse_rejects_malformed(#[case] input: &str) {
+#[case::not_a_hand("ZZZZ", CardParseError::Rank("Z".into()))]
+#[case::bad_suit("AxKd", CardParseError::Suit("x".into()))]
+#[case::too_short("AK", CardParseError::Suit("K".into()))]
+#[case::one_card("As", CardParseError::Length("As".into()))]
+#[case::over_long("AsKhQd", CardParseError::Length("AsKhQd".into()))]
+#[case::spaced("As Kh", CardParseError::Rank(" ".into()))]
+#[case::empty("", CardParseError::Length("".into()))]
+#[case::duplicate("AsAs", CardParseError::Duplicate("As".into()))]
+fn hand_parse_rejects_malformed(#[case] input: &str, #[case] expected: CardParseError) {
+    assert_eq!(Hand::parse(input), Err(expected));
+}
+
+#[rstest]
+#[case("AhKd", ["Ah", "Kd"])]
+#[case("KdAh", ["Ah", "Kd"])]
+#[case("AsAh", ["Ah", "As"])]
+#[case("2c3d", ["3d", "2c"])]
+fn hand_cards_are_in_canonical_order(#[case] token: &str, #[case] expected: [&str; 2]) {
+    assert_eq!(h(token).cards().map(|card| card.to_string()), expected);
+}
+
+#[rstest]
+fn hand_round_trips_through_its_cards() {
+    for combo in COMBOS {
+        for hand in Hand::from_combo(combo) {
+            let cards: [Card; 2] = hand.into();
+            assert_eq!(Hand::try_from(cards), Ok(hand));
+            assert_eq!(Hand::try_from([cards[1], cards[0]]), Ok(hand));
+            assert_eq!(h(&hand.to_string()), hand);
+            assert_eq!(hand.to_combo(), combo);
+        }
+    }
+}
+
+#[rstest]
+fn hand_from_cards_rejects_a_duplicate() {
+    let ace = Card::new(Rank::Ace, Suit::Spades);
+    assert_eq!(
+        Hand::try_from([ace, ace]),
+        Err(CardParseError::Duplicate("As".into()))
+    );
+}
+
+#[rstest]
+fn range_parse_rejects_a_duplicate_card_hand() {
     assert!(matches!(
-        Hand::parse(input),
+        Range::parse("AsAs"),
         Err(RangeParseError::Invalid(_))
     ));
+}
+
+#[rstest]
+#[case("2c")]
+#[case("Td")]
+#[case("Ah")]
+#[case("Ks")]
+#[case("9s")]
+fn card_round_trips(#[case] source: &str) {
+    let card: Card = source.parse().expect("card should parse");
+    assert_eq!(card.to_string(), source);
+}
+
+#[rstest]
+fn card_exposes_rank_suit_and_index() {
+    let card: Card = "Th".parse().unwrap();
+    assert_eq!(card.rank(), Rank::Ten);
+    assert_eq!(card.suit(), Suit::Hearts);
+    assert_eq!(card.rank().index(), 8);
+    assert_eq!(card.index(), 8 * 4 + 2);
+}
+
+#[rstest]
+fn card_index_is_dense_and_unique() {
+    let mut indices: Vec<u8> = Rank::ALL
+        .iter()
+        .flat_map(|&rank| {
+            Suit::ALL
+                .iter()
+                .map(move |&suit| Card::new(rank, suit).index())
+        })
+        .collect();
+    indices.sort_unstable();
+    assert_eq!(indices, (0..52).collect::<Vec<u8>>());
+}
+
+#[rstest]
+fn rank_and_suit_agree_with_the_char_constants() {
+    for (index, rank) in Rank::ALL.iter().enumerate() {
+        assert_eq!(rank.index(), index);
+        assert_eq!(rank.as_char(), RANKS[index]);
+        assert_eq!(Rank::try_from(RANKS[index]), Ok(*rank));
+        assert_eq!(rank.to_string(), RANKS[index].to_string());
+    }
+    for (index, suit) in Suit::ALL.iter().enumerate() {
+        assert_eq!(suit.index(), index);
+        assert_eq!(suit.as_char(), SUITS[index]);
+        assert_eq!(Suit::try_from(SUITS[index]), Ok(*suit));
+        assert_eq!(suit.to_string(), SUITS[index].to_string());
+    }
+    assert_eq!(Rank::try_from('t'), Err(CardParseError::Rank("t".into())));
+    assert_eq!(Suit::try_from('H'), Err(CardParseError::Suit("H".into())));
+}
+
+#[rstest]
+fn card_orders_by_rank_then_suit() {
+    let card = |token: &str| token.parse::<Card>().unwrap();
+    assert!(card("As") > card("Kc"));
+    assert!(card("Ah") > card("Ad"));
+    assert!(card("2s") < card("3c"));
+}
+
+#[rstest]
+#[case("ac", CardParseError::Rank("a".to_string()))]
+#[case("tc", CardParseError::Rank("t".to_string()))]
+#[case("1c", CardParseError::Rank("1".to_string()))]
+#[case("AH", CardParseError::Suit("H".to_string()))]
+#[case("Ax", CardParseError::Suit("x".to_string()))]
+#[case("10c", CardParseError::Rank("1".to_string()))]
+#[case("", CardParseError::Length(String::new()))]
+#[case("A", CardParseError::Length("A".to_string()))]
+#[case("Ahh", CardParseError::Length("Ahh".to_string()))]
+#[case(" Ah", CardParseError::Rank(" ".to_string()))]
+#[case("Ah ", CardParseError::Length("Ah ".to_string()))]
+#[case("A\u{e9}", CardParseError::Suit("\u{e9}".to_string()))]
+fn card_rejects_malformed(#[case] source: &str, #[case] expected: CardParseError) {
+    assert_eq!(source.parse::<Card>(), Err(expected));
+}
+
+#[rstest]
+fn parse_cards_reads_three_to_five_cards() {
+    let cards = parse_cards("2c3d4h9s", 3..=5).unwrap();
+    assert_eq!(
+        cards.iter().map(Card::to_string).collect::<Vec<_>>(),
+        ["2c", "3d", "4h", "9s"]
+    );
+    assert_eq!(
+        parse_cards("2c3d", 3..=5),
+        Err(CardParseError::Length("2c3d".into()))
+    );
+    assert_eq!(
+        parse_cards("2c3d4h9sKdAh", 3..=5),
+        Err(CardParseError::Length("2c3d4h9sKdAh".into()))
+    );
+}
+
+#[rstest]
+#[case::spaced("As 5s 5d", Ok(3))]
+#[case::padded(" As5s5d ", Ok(3))]
+#[case::split_token("A s5s5d", Err(CardParseError::Suit(" ".into())))]
+#[case::bad_suit_mid_board("2z3d4h", Err(CardParseError::Suit("z".into())))]
+#[case::duplicate("2c3d2c", Err(CardParseError::Duplicate("2c".into())))]
+fn parse_cards_whitespace_and_errors(
+    #[case] input: &str,
+    #[case] expected: Result<usize, CardParseError>,
+) {
+    assert_eq!(parse_cards(input, 3..=3).map(|cards| cards.len()), expected);
+}
+
+#[cfg(feature = "serde")]
+#[rstest]
+fn card_and_hand_serialize_as_tokens() {
+    let card: Card = "Td".parse().unwrap();
+    assert_eq!(serde_json::to_string(&card).unwrap(), "\"Td\"");
+    assert_eq!(serde_json::from_str::<Card>("\"Td\"").unwrap(), card);
+    assert!(serde_json::from_str::<Card>("\"10d\"").is_err());
+
+    assert_eq!(serde_json::to_string(&h("AsAh")).unwrap(), "\"AhAs\"");
+    assert_eq!(serde_json::from_str::<Hand>("\"AsAh\"").unwrap(), h("AhAs"));
+    assert!(serde_json::from_str::<Hand>("\"AsAs\"").is_err());
+}
+
+// `canonical_weights` sorts by token text, keeping its output unchanged from the string-backed
+// `Hand`. Card order would put `TdTh` before `AhKh` (a ten is lower than an ace); text order
+// puts digits and `A` before `T`.
+#[rstest]
+fn canonical_weights_sorts_by_token_text() {
+    let range = Range::parse("2c2d, AsKs:0.5, AhKh, TdTh").unwrap();
+    assert_eq!(
+        range.canonical_weights(),
+        "2c2d:1.000000,AhKh:1.000000,AsKs:0.500000,TdTh:1.000000"
+    );
 }
 
 #[rstest]
@@ -246,10 +419,10 @@ fn from_hand_frequencies_drops_non_positive() {
         hf("QdQh", -0.1),
         hf("JdJh", 0.6),
     ]);
-    assert_eq!(range.hand_frequency("AhKh"), 0.4);
-    assert_eq!(range.hand_frequency("AsKs"), 0.0);
-    assert_eq!(range.hand_frequency("QdQh"), 0.0);
-    assert_eq!(range.hand_frequency("JdJh"), 0.6);
+    assert_eq!(range.hand_frequency(&h("AhKh")), 0.4);
+    assert_eq!(range.hand_frequency(&h("AsKs")), 0.0);
+    assert_eq!(range.hand_frequency(&h("QdQh")), 0.0);
+    assert_eq!(range.hand_frequency(&h("JdJh")), 0.6);
     assert!(!range.is_empty());
     assert!(Range::from_hand_frequencies(Vec::<HandFrequency>::new()).is_empty());
 }
@@ -260,7 +433,7 @@ fn to_hand_frequencies_preserves_insertion_order() {
     let pairs: Vec<(String, f64)> = range
         .to_hand_frequencies()
         .into_iter()
-        .map(|hf| (hf.hand.into_inner(), hf.frequency))
+        .map(|hf| (hf.hand.to_string(), hf.frequency))
         .collect();
     assert_eq!(
         pairs,
@@ -271,9 +444,9 @@ fn to_hand_frequencies_preserves_insertion_order() {
 #[rstest]
 fn from_hand_frequencies_drops_zero_frequency_hands() {
     let range = Range::from_hand_frequencies(vec![hf("AhKh", 0.5), hf("AsKs", 0.0)]);
-    assert_eq!(range.hand_frequency("AhKh"), 0.5);
+    assert_eq!(range.hand_frequency(&h("AhKh")), 0.5);
     // A 0% hand is dropped, not stored.
-    assert_eq!(range.hand_frequency("AsKs"), 0.0);
+    assert_eq!(range.hand_frequency(&h("AsKs")), 0.0);
     assert_eq!(range.to_hand_frequencies().len(), 1);
 }
 
@@ -281,7 +454,7 @@ fn from_hand_frequencies_drops_zero_frequency_hands() {
 // built from — not on the (now infallible) `Range::from_hand_frequencies`.
 #[rstest]
 fn hand_frequency_try_from_rejects_out_of_range_frequency() {
-    let err = HandFrequency::try_from((Hand::canonicalize("AhKh"), 1.5))
+    let err = HandFrequency::try_from((h("AhKh"), 1.5))
         .expect_err("out-of-range frequency must be rejected");
     assert!(matches!(err, RangeParseError::FrequencyOutOfRange { .. }));
 }
@@ -294,8 +467,8 @@ fn from_hand_frequencies_accepts_full_combo_expansion() {
     let hands = Range::parse("AKs:0.5,QQ").unwrap().to_hand_frequencies();
     let range = Range::from_hand_frequencies(hands);
     assert_eq!(range.to_hand_frequencies().len(), 10);
-    assert_eq!(range.hand_frequency("AhKh"), 0.5);
-    assert_eq!(range.hand_frequency("QhQs"), 1.0);
+    assert_eq!(range.hand_frequency(&h("AhKh")), 0.5);
+    assert_eq!(range.hand_frequency(&h("QhQs")), 1.0);
     assert_eq!(range.to_string(), "AKs:0.5,QQ");
 }
 
@@ -318,9 +491,9 @@ fn full_has_every_hand_at_weight_one() {
 
     assert_eq!(hands.len(), 1326);
     assert!(hands.iter().all(|hf| hf.frequency == 1.0));
-    assert_eq!(deck.hand_frequency("AhKh"), 1.0);
-    assert_eq!(deck.hand_frequency("AhKd"), 1.0);
-    assert_eq!(deck.hand_frequency("2c2d"), 1.0);
+    assert_eq!(deck.hand_frequency(&h("AhKh")), 1.0);
+    assert_eq!(deck.hand_frequency(&h("AhKd")), 1.0);
+    assert_eq!(deck.hand_frequency(&h("2c2d")), 1.0);
 }
 
 #[rstest]
@@ -371,7 +544,7 @@ fn first_divergence_reports_an_over_assigned_hand() {
     let part = Range::parse("AKs:0.9").expect("parse");
 
     let divergence = reach.first_divergence([&part], 1e-6).expect("divergence");
-    assert_eq!(divergence.hand, "AcKc");
+    assert_eq!(divergence.hand, h("AcKc"));
     assert_eq!(divergence.available, 0.5);
     assert_eq!(divergence.assigned, 0.9);
 }
@@ -580,10 +753,10 @@ fn to_combo_weights_equals_the_shared_weight_for_a_suit_symmetric_range() {
 fn from_combo_weights_gives_every_hand_of_a_combo_its_weight() {
     let range = Range::from_combo_weights([("AKs", 0.5), ("QQ", 1.0)]).unwrap();
     for hand in Hand::from_combo("AKs") {
-        assert_eq!(range.hand_frequency(hand.as_str()), 0.5);
+        assert_eq!(range.hand_frequency(&hand), 0.5);
     }
     for hand in Hand::from_combo("QQ") {
-        assert_eq!(range.hand_frequency(hand.as_str()), 1.0);
+        assert_eq!(range.hand_frequency(&hand), 1.0);
     }
     assert_eq!(range.to_hand_frequencies().len(), 4 + 6);
 }
@@ -591,7 +764,7 @@ fn from_combo_weights_gives_every_hand_of_a_combo_its_weight() {
 #[rstest]
 fn from_combo_weights_drops_zero_weight_combos() {
     let range = Range::from_combo_weights([("AKo", 0.0), ("QQ", 1.0)]).unwrap();
-    assert_eq!(range.hand_frequency("AsKd"), 0.0);
+    assert_eq!(range.hand_frequency(&h("AsKd")), 0.0);
     assert_eq!(range.to_hand_frequencies().len(), 6);
 }
 
@@ -676,8 +849,8 @@ fn parse_expands_shorthand(#[case] input: &str, #[case] expected: &[&str]) {
 #[rstest]
 fn shorthand_weight_applies_to_every_combo() {
     let range = Range::parse("22+:0.5").unwrap();
-    assert_eq!(range.hand_frequency("2c2d"), 0.5);
-    assert_eq!(range.hand_frequency("AhAs"), 0.5);
+    assert_eq!(range.hand_frequency(&h("2c2d")), 0.5);
+    assert_eq!(range.hand_frequency(&h("AhAs")), 0.5);
 }
 
 #[rstest]
@@ -709,4 +882,13 @@ fn parse_rejects_malformed_shorthand(#[case] input: &str) {
 #[case::shorthand_round_trips("22+,A2s+,KTo+:0.5", "22+,A2s+,KTo+:0.5")]
 fn render_compacts_runs_to_shorthand(#[case] input: &str, #[case] expected: &str) {
     assert_eq!(Range::parse(input).unwrap().to_string(), expected);
+}
+
+// A hand token in a range string is canonicalized like `Hand::parse`, so a reversed non-pair
+// (`KdAs`) keys and renders as `AsKd`.
+#[rstest]
+fn range_parse_canonicalizes_a_reversed_hand_token() {
+    let range = Range::parse("KdAs:0.5").unwrap();
+    assert_eq!(range.hand_frequency(&h("AsKd")), 0.5);
+    assert_eq!(range.to_string(), "AsKd:0.5");
 }

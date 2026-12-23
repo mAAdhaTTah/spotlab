@@ -34,10 +34,23 @@ shorthand: `X+` when it reaches the top (`QQ+`, `AJs+`), `HI-LO` otherwise
 (`TT-77`). Suited and offsuit runs render separately (`AQs+,AQo+`, never
 `AQ+`). Anything else falls back to per-hand tokens.
 
+## Cards and hands
+
+`Card` pairs a `Rank` (`2`–`9`, `T`, `J`, `Q`, `K`, `A`) with a `Suit`
+(`c`, `d`, `h`, `s`). Its token is exactly two case-sensitive characters (`Ah`,
+`Td`; never `10`), read by `FromStr` and written by `Display`. `parse_cards`
+reads a run of card tokens, such as a board, with a bounded count, whitespace
+allowed between tokens, and duplicates rejected.
+
+`Hand` is two distinct cards in canonical order (higher rank first; for a pair,
+lower suit first), so `AsAh` and `AhAs` are the same hand. Convert between the
+two with `Hand::cards()` and `Hand::try_from([Card; 2])`. Card, hand and board
+parses share one `CardParseError`.
+
 ## Features
 
 - `serde` (default) — `Serialize`/`Deserialize` on the wire types
-  (`HandFrequency`, `Hand`, `RangeParseError`). This is the crate's validation
+  (`HandFrequency`, `Hand`, `Card`, `RangeParseError`). This is the crate's validation
   boundary for foreign data: frequencies are checked against `[0, 1]` on the
   way in, so a deserialized range is valid by construction.
 - `specta` — `specta::Type` impls for TypeScript binding generation. Off by
