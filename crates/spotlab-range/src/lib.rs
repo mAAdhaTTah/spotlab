@@ -6,8 +6,8 @@
 //! use spotlab_range::Range;
 //!
 //! let range = Range::parse("QQ, AKs, AKo:0.5").unwrap();
-//! assert_eq!(range.hand_frequency("QhQs"), 1.0);
-//! assert_eq!(range.hand_frequency("AsKd"), 0.5);
+//! assert_eq!(range.hand_frequency(&"QhQs".parse().unwrap()), 1.0);
+//! assert_eq!(range.hand_frequency(&"AsKd".parse().unwrap()), 0.5);
 //! assert_eq!(range.to_string(), "QQ,AKs,AKo:0.5");
 //!
 //! let per_combo = range.to_combo_weights();
@@ -16,8 +16,8 @@
 //!
 //! // Shorthand parses, and contiguous same-weight runs render back to it.
 //! let range = Range::parse("AA,KK,QQ, A5s-A2s:0.5").unwrap();
-//! assert_eq!(range.hand_frequency("3c3d"), 0.0);
-//! assert_eq!(range.hand_frequency("Ah4h"), 0.5);
+//! assert_eq!(range.hand_frequency(&"3c3d".parse().unwrap()), 0.0);
+//! assert_eq!(range.hand_frequency(&"Ah4h".parse().unwrap()), 0.5);
 //! assert_eq!(range.to_string(), "QQ+,A5s-A2s:0.5");
 //! ```
 
@@ -32,6 +32,7 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 use winnow::prelude::*;
 
+mod card;
 mod constants;
 mod hand;
 mod parser;
@@ -39,6 +40,7 @@ mod parser;
 #[cfg(test)]
 mod test;
 
+pub use card::{parse_cards, Card, CardParseError, Rank, Suit};
 pub use constants::{COMBOS, RANKS, SUITS, WEIGHT_TOLERANCE};
 pub use hand::Hand;
 
@@ -65,7 +67,7 @@ pub use hand::Hand;
 /// use spotlab_range::{Hand, HandFrequency};
 ///
 /// let hand = Hand::parse("AsKd").unwrap();
-/// assert!(HandFrequency::try_from((hand.clone(), 0.5)).is_ok());
+/// assert!(HandFrequency::try_from((hand, 0.5)).is_ok());
 /// assert!(HandFrequency::try_from((hand, 1.5)).is_err());
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -193,8 +195,8 @@ impl Range {
     ///     HandFrequency::try_from((Hand::parse("AsKd").unwrap(), 0.5)).unwrap(),
     ///     HandFrequency::try_from((Hand::parse("QhQs").unwrap(), 0.0)).unwrap(),
     /// ]);
-    /// assert_eq!(range.hand_frequency("AsKd"), 0.5);
-    /// assert_eq!(range.hand_frequency("QhQs"), 0.0);
+    /// assert_eq!(range.hand_frequency(&"AsKd".parse().unwrap()), 0.5);
+    /// assert_eq!(range.hand_frequency(&"QhQs".parse().unwrap()), 0.0);
     /// assert_eq!(range.to_string(), "AsKd:0.5");
     /// ```
     pub fn from_hand_frequencies<I>(hands: I) -> Self
@@ -233,7 +235,7 @@ impl Range {
     ///
     /// let range = Range::full();
     /// assert_eq!(range.to_hand_frequencies().len(), 1326);
-    /// assert_eq!(range.hand_frequency("AsKd"), 1.0);
+    /// assert_eq!(range.hand_frequency(&"AsKd".parse().unwrap()), 1.0);
     /// ```
     pub fn full() -> Range {
         let mut combos = Vec::with_capacity(169);
@@ -277,9 +279,9 @@ impl Range {
     /// use spotlab_range::Range;
     ///
     /// let range = Range::parse("QQ, AKs:0.25, AsKd").unwrap();
-    /// assert_eq!(range.hand_frequency("QcQd"), 1.0);
-    /// assert_eq!(range.hand_frequency("AhKh"), 0.25);
-    /// assert_eq!(range.hand_frequency("AsKd"), 1.0);
+    /// assert_eq!(range.hand_frequency(&"QcQd".parse().unwrap()), 1.0);
+    /// assert_eq!(range.hand_frequency(&"AhKh".parse().unwrap()), 0.25);
+    /// assert_eq!(range.hand_frequency(&"AsKd".parse().unwrap()), 1.0);
     ///
     /// assert!(Range::parse("").unwrap().is_empty());
     /// assert!(Range::parse("AKs:1.5").is_err());
@@ -321,18 +323,18 @@ impl Range {
         self.entries.is_empty()
     }
 
-    /// Weight for a concrete 4-character hand token, or `0.0` when the hand is absent.
+    /// Weight for a concrete hand, or `0.0` when the hand is absent.
     ///
     /// # Examples
     ///
     /// ```
-    /// use spotlab_range::Range;
+    /// use spotlab_range::{Hand, Range};
     ///
     /// let range = Range::parse("AKo:0.5").unwrap();
-    /// assert_eq!(range.hand_frequency("AsKd"), 0.5);
-    /// assert_eq!(range.hand_frequency("AsKs"), 0.0);
+    /// assert_eq!(range.hand_frequency(&Hand::parse("AsKd").unwrap()), 0.5);
+    /// assert_eq!(range.hand_frequency(&Hand::parse("AsKs").unwrap()), 0.0);
     /// ```
-    pub fn hand_frequency(&self, hand: &str) -> f64 {
+    pub fn hand_frequency(&self, hand: &Hand) -> f64 {
         self.entries
             .get(hand)
             .map(|entry| entry.weight)
@@ -341,8 +343,7 @@ impl Range {
 
     /// The original frequency *text* for a concrete hand (e.g. `"0.75"`, or `"1"` for a weight-1
     /// hand), or `None` when the hand is absent — the raw-text counterpart to
-    /// [`Range::hand_frequency`]'s parsed weight. `hand` must already be a canonical [`Hand`]
-    /// key; a non-canonical key reads back as absent, like a genuinely absent hand.
+    /// [`Range::hand_frequency`]'s parsed weight.
     ///
     /// # Examples
     ///
@@ -396,7 +397,9 @@ impl Range {
             .iter()
             .map(|(hand, entry)| (hand, entry.weight))
             .collect();
-        hands.sort_by_key(|(hand, _)| (*hand).clone());
+        // Sorted by token text, not `Hand`'s card order, so the output (which may be stored or
+        // hashed) stays byte-for-byte what the string-backed `Hand` produced.
+        hands.sort_by_cached_key(|(hand, _)| hand.to_string());
 
         hands
             .into_iter()
@@ -420,7 +423,7 @@ impl Range {
     /// let range = Range::parse("AsKs:0.5, QhQs").unwrap();
     /// let pairs = range.to_hand_frequencies();
     /// assert_eq!(pairs.len(), 2);
-    /// assert_eq!(pairs[0].hand.as_str(), "AsKs");
+    /// assert_eq!(pairs[0].hand.to_string(), "AsKs");
     /// assert_eq!(pairs[0].frequency, 0.5);
     /// assert!(Range::default().to_hand_frequencies().is_empty());
     /// ```
@@ -428,7 +431,7 @@ impl Range {
         self.entries
             .iter()
             .map(|(hand, entry)| HandFrequency {
-                hand: hand.clone(),
+                hand: *hand,
                 frequency: entry.weight,
             })
             .collect()
@@ -461,10 +464,7 @@ impl Range {
             .iter()
             .map(|&combo| {
                 let hands = Hand::from_combo(combo);
-                let sum: f64 = hands
-                    .iter()
-                    .map(|hand| self.hand_frequency(hand.as_str()))
-                    .sum();
+                let sum: f64 = hands.iter().map(|hand| self.hand_frequency(hand)).sum();
                 (combo.to_string(), sum / hands.len() as f64)
             })
             .collect()
@@ -486,8 +486,8 @@ impl Range {
     /// use spotlab_range::Range;
     ///
     /// let range = Range::from_combo_weights([("AKs", 0.5), ("QQ", 1.0), ("72o", 0.0)]).unwrap();
-    /// assert_eq!(range.hand_frequency("AhKh"), 0.5);
-    /// assert_eq!(range.hand_frequency("QcQd"), 1.0);
+    /// assert_eq!(range.hand_frequency(&"AhKh".parse().unwrap()), 0.5);
+    /// assert_eq!(range.hand_frequency(&"QcQd".parse().unwrap()), 1.0);
     /// assert_eq!(range.to_string(), "AKs:0.5,QQ");
     ///
     /// assert!(Range::from_combo_weights([("AKx", 1.0)]).is_err());
@@ -552,7 +552,7 @@ impl Range {
     /// let whole = Range::parse("AsKs").unwrap();
     /// let part = Range::parse("AsKs:0.5").unwrap();
     /// let divergence = whole.first_divergence([&part], WEIGHT_TOLERANCE).unwrap();
-    /// assert_eq!(divergence.hand.as_str(), "AsKs");
+    /// assert_eq!(divergence.hand.to_string(), "AsKs");
     /// assert_eq!(divergence.available, 1.0);
     /// assert_eq!(divergence.assigned, 0.5);
     /// assert!(whole.first_divergence([&whole], WEIGHT_TOLERANCE).is_none());
@@ -623,10 +623,10 @@ impl Range {
                     .filter(|hand| !self.entries.contains_key(*hand)),
             )
             .find_map(|hand| {
-                let available = self.hand_frequency(hand.as_str());
+                let available = self.hand_frequency(hand);
                 let total = assigned.get(hand).copied().unwrap_or(0.0);
-                is_violation(available, total).then(|| Divergence {
-                    hand: hand.clone(),
+                is_violation(available, total).then_some(Divergence {
+                    hand: *hand,
                     available,
                     assigned: total,
                 })
@@ -660,14 +660,14 @@ impl AddAssign<&Range> for Range {
     ///
     /// let mut range = Range::parse("AsKs:0.5").unwrap();
     /// range += &Range::parse("AsKs:0.75, QhQs").unwrap();
-    /// assert_eq!(range.hand_frequency("AsKs"), 1.0);
-    /// assert_eq!(range.hand_frequency("QhQs"), 1.0);
+    /// assert_eq!(range.hand_frequency(&"AsKs".parse().unwrap()), 1.0);
+    /// assert_eq!(range.hand_frequency(&"QhQs".parse().unwrap()), 1.0);
     /// ```
     fn add_assign(&mut self, other: &Range) {
         for (hand, entry) in &other.entries {
-            let weight = (self.hand_frequency(hand.as_str()) + entry.weight).min(1.0);
+            let weight = (self.hand_frequency(hand) + entry.weight).min(1.0);
             self.entries.insert(
-                hand.clone(),
+                *hand,
                 RangeEntry {
                     weight,
                     raw: format!("{weight}"),
@@ -728,12 +728,12 @@ impl fmt::Display for Range {
     /// separate. Every token is emitted at its first member's position; anything else falls
     /// back to per-hand tokens.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut by_combo: IndexMap<String, Vec<(&str, &RangeEntry)>> = IndexMap::new();
+        let mut by_combo: IndexMap<String, Vec<(&Hand, &RangeEntry)>> = IndexMap::new();
         for (hand, entry) in &self.entries {
             by_combo
                 .entry(hand.to_combo())
                 .or_default()
-                .push((hand.as_str(), entry));
+                .push((hand, entry));
         }
 
         // The single entry every hand of a combo shares, for combos that collapse to a token.
@@ -756,7 +756,7 @@ impl fmt::Display for Range {
             let slot = ComboSlot::of(combo);
             let Some(&entry) = collapsed.get(&slot) else {
                 for (hand, entry) in hands {
-                    push_token(&mut out, hand, &entry.raw);
+                    push_token(&mut out, &hand.to_string(), &entry.raw);
                 }
                 continue;
             };

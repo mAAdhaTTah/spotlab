@@ -4,7 +4,8 @@ use winnow::error::StrContext;
 use winnow::prelude::*;
 use winnow::token::take_while;
 
-use super::{Hand, RangeEntry, RANKS, SUITS};
+use super::card::card;
+use super::{Hand, RangeEntry, RANKS};
 
 pub(super) fn rank(input: &mut &str) -> winnow::Result<char> {
     winnow::token::one_of([
@@ -30,21 +31,14 @@ pub(super) fn combo(input: &mut &str) -> winnow::Result<String> {
         .parse_next(input)
 }
 
-pub(super) fn suit(input: &mut &str) -> winnow::Result<char> {
-    winnow::token::one_of(SUITS)
-        .context(StrContext::Label("Suit"))
-        .parse_next(input)
-}
-
 /// Parse a suit-specific 4-character hand token (`rank suit rank suit`, e.g. `AsKh`) into its
-/// canonical [`Hand`].
+/// canonical [`Hand`], failing on a token that names one card twice (`AsAs`).
 ///
 /// Disjoint from [`combo`]: a hand always has a suit char in position 2 (`s`/`c`/`d`/`h`),
-/// where a combo has a second *rank*, so the two alternatives never both match a token. The
-/// grammar guarantees a well-formed token, so [`Hand::canonicalize`] only canonicalizes here.
+/// where a combo has a second *rank*, so the two alternatives never both match a token.
 pub(super) fn hand(input: &mut &str) -> winnow::Result<Hand> {
-    seq!(rank, suit, rank, suit)
-        .map(|(r1, s1, r2, s2)| Hand::canonicalize(&format!("{r1}{s1}{r2}{s2}")))
+    (card, card)
+        .verify_map(|(first, second)| Hand::try_from([first, second]).ok())
         .context(StrContext::Label("Hand"))
         .parse_next(input)
 }

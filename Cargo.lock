@@ -353,6 +353,7 @@ dependencies = [
  "pretty_assertions",
  "rstest",
  "serde",
+ "serde_json",
  "specta",
  "specta-typescript",
  "thiserror",

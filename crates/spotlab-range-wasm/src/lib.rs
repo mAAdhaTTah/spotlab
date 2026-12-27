@@ -50,9 +50,11 @@ pub fn format_range(hands: JsValue) -> Result<String, JsValue> {
 /// The canonical combo a hand token belongs to (e.g. `AsKd` -> `AKo`).
 #[wasm_bindgen(js_name = combo_of)]
 pub fn combo_of(hand: &str) -> Result<String, JsValue> {
+    // A bad hand token surfaces as `RangeParseError::Invalid`, the one rejection shape the
+    // npm package's `SpotlabInputError` understands.
     Hand::parse(hand)
-        .map(|hand| hand.to_combo())
-        .map_err(to_js_error)
+        .map(Hand::to_combo)
+        .map_err(|error| to_js_error(RangeParseError::Invalid(error.to_string())))
 }
 
 /// Every concrete hand of a canonical combo, already canonical.
@@ -60,7 +62,7 @@ pub fn combo_of(hand: &str) -> Result<String, JsValue> {
 pub fn hands_of_combo(combo: &str) -> Vec<String> {
     Hand::from_combo(combo)
         .into_iter()
-        .map(Hand::into_inner)
+        .map(|hand| hand.to_string())
         .collect()
 }
 
