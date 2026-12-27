@@ -16,7 +16,7 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 use winnow::ascii::multispace0;
 use winnow::combinator::{cut_err, eof, preceded, repeat, terminated};
-use winnow::error::{FromExternalError, ParserError};
+use winnow::error::{FromExternalError, ParseError, ParserError};
 use winnow::prelude::*;
 use winnow::stream::Stream;
 use winnow::token::any;
@@ -212,7 +212,7 @@ impl FromStr for Card {
 
     /// Parse exactly one card token: no whitespace, no trailing input.
     fn from_str(source: &str) -> Result<Self, Self::Err> {
-        parse_whole(terminated(card_token, eof), source)
+        Ok(terminated(card_token, eof).parse(source)?)
     }
 }
 
@@ -281,13 +281,11 @@ pub enum CardParseError {
 /// );
 /// ```
 pub fn parse_cards(input: &str, count: RangeInclusive<usize>) -> Result<Vec<Card>, CardParseError> {
-    let cards: Vec<Card> = parse_whole(
-        terminated(
-            repeat(count, preceded(multispace0, card_token)),
-            (multispace0, eof),
-        ),
-        input,
-    )?;
+    let cards: Vec<Card> = terminated(
+        repeat(count, preceded(multispace0, card_token)),
+        (multispace0, eof),
+    )
+    .parse(input)?;
     reject_duplicates(&cards)?;
     Ok(cards)
 }
@@ -295,7 +293,7 @@ pub fn parse_cards(input: &str, count: RangeInclusive<usize>) -> Result<Vec<Card
 /// Parse exactly `N` card tokens written back to back, with no whitespace anywhere, rejecting
 /// a card that appears twice: the strict form a hand token (`AsKd`) takes.
 pub(crate) fn parse_adjacent<const N: usize>(input: &str) -> Result<[Card; N], CardParseError> {
-    let cards: Vec<Card> = parse_whole(terminated(repeat(N, card_token), eof), input)?;
+    let cards: Vec<Card> = terminated(repeat(N, card_token), eof).parse(input)?;
     reject_duplicates(&cards)?;
     Ok(cards
         .try_into()
@@ -345,16 +343,16 @@ impl<I> FromExternalError<I, CardParseError> for CardError {
     }
 }
 
-/// Run `parser` over the whole of `input`. A length problem carries the whole input rather
-/// than the remainder the parser stopped at.
-fn parse_whole<'i, O>(
-    mut parser: impl ModalParser<&'i str, O, CardError>,
-    input: &'i str,
-) -> Result<O, CardParseError> {
-    parser.parse(input).map_err(|err| match err.into_inner() {
-        CardError::Length => CardParseError::Length(input.to_string()),
-        CardError::Card(error) => error,
-    })
+impl From<ParseError<&str, CardError>> for CardParseError {
+    /// A length problem carries the whole input, which `ParseError` keeps, rather than the
+    /// remainder the parser stopped at.
+    fn from(err: ParseError<&str, CardError>) -> Self {
+        let input = err.input().to_string();
+        match err.into_inner() {
+            CardError::Length => CardParseError::Length(input),
+            CardError::Card(error) => error,
+        }
+    }
 }
 
 /// The rank half of a card token. Generic over the error so the range grammar's
