@@ -16,9 +16,10 @@ use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize, Serializer};
 use winnow::ascii::multispace0;
 use winnow::combinator::{cut_err, eof, preceded, repeat, terminated};
-use winnow::error::{ContextError, ParseError, StrContext};
+use winnow::error::{FromExternalError, ParserError};
 use winnow::prelude::*;
-use winnow::token::one_of;
+use winnow::stream::Stream;
+use winnow::token::any;
 
 use super::{RANKS, SUITS};
 
@@ -211,7 +212,7 @@ impl FromStr for Card {
 
     /// Parse exactly one card token: no whitespace, no trailing input.
     fn from_str(source: &str) -> Result<Self, Self::Err> {
-        run(terminated(card_token, eof), source)
+        parse_whole(terminated(card_token, eof), source)
     }
 }
 
@@ -280,7 +281,7 @@ pub enum CardParseError {
 /// );
 /// ```
 pub fn parse_cards(input: &str, count: RangeInclusive<usize>) -> Result<Vec<Card>, CardParseError> {
-    let cards: Vec<Card> = run(
+    let cards: Vec<Card> = parse_whole(
         terminated(
             repeat(count, preceded(multispace0, card_token)),
             (multispace0, eof),
@@ -294,7 +295,7 @@ pub fn parse_cards(input: &str, count: RangeInclusive<usize>) -> Result<Vec<Card
 /// Parse exactly `N` card tokens written back to back, with no whitespace anywhere, rejecting
 /// a card that appears twice: the strict form a hand token (`AsKd`) takes.
 pub(crate) fn parse_adjacent<const N: usize>(input: &str) -> Result<[Card; N], CardParseError> {
-    let cards: Vec<Card> = run(terminated(repeat(N, card_token), eof), input)?;
+    let cards: Vec<Card> = parse_whole(terminated(repeat(N, card_token), eof), input)?;
     reject_duplicates(&cards)?;
     Ok(cards
         .try_into()
@@ -314,18 +315,63 @@ pub(crate) fn reject_duplicates(cards: &[Card]) -> Result<(), CardParseError> {
     Ok(())
 }
 
-fn rank(input: &mut &str) -> ModalResult<Rank> {
-    one_of(RANKS)
-        .map(|c| Rank::try_from(c).expect("one_of(RANKS) yields a rank character"))
-        .context(StrContext::Label("Rank"))
-        .parse_next(input)
+/// The error the card parsers fail with, so each failure is typed where it happens.
+///
+/// A bad rank or suit character arrives through [`FromExternalError`] as the
+/// [`CardParseError`] that [`Rank::try_from`] / [`Suit::try_from`] returned. Every other
+/// failure (input that ran out, trailing input, too few or too many cards) is a
+/// [`ParserError::from_input`] and so a length problem.
+#[derive(Debug)]
+enum CardError {
+    Length,
+    Card(CardParseError),
 }
 
-fn suit(input: &mut &str) -> ModalResult<Suit> {
-    one_of(SUITS)
-        .map(|c| Suit::try_from(c).expect("one_of(SUITS) yields a suit character"))
-        .context(StrContext::Label("Suit"))
-        .parse_next(input)
+impl<I: Stream> ParserError<I> for CardError {
+    type Inner = Self;
+
+    fn from_input(_input: &I) -> Self {
+        CardError::Length
+    }
+
+    fn into_inner(self) -> Result<Self::Inner, Self> {
+        Ok(self)
+    }
+}
+
+impl<I> FromExternalError<I, CardParseError> for CardError {
+    fn from_external_error(_input: &I, error: CardParseError) -> Self {
+        CardError::Card(error)
+    }
+}
+
+/// Run `parser` over the whole of `input`. A length problem carries the whole input rather
+/// than the remainder the parser stopped at.
+fn parse_whole<'i, O>(
+    mut parser: impl ModalParser<&'i str, O, CardError>,
+    input: &'i str,
+) -> Result<O, CardParseError> {
+    parser.parse(input).map_err(|err| match err.into_inner() {
+        CardError::Length => CardParseError::Length(input.to_string()),
+        CardError::Card(error) => error,
+    })
+}
+
+/// The rank half of a card token. Generic over the error so the range grammar's
+/// `ContextError` and this module's [`CardError`] share one definition.
+fn rank<'i, E>(input: &mut &'i str) -> Result<Rank, E>
+where
+    E: ParserError<&'i str> + FromExternalError<&'i str, CardParseError>,
+{
+    any.try_map(Rank::try_from).parse_next(input)
+}
+
+/// The suit half of a card token, generic over the error like [`rank`].
+fn suit<'i, E>(input: &mut &'i str) -> Result<Suit, E>
+where
+    E: ParserError<&'i str> + FromExternalError<&'i str, CardParseError>,
+{
+    any.try_map(Suit::try_from).parse_next(input)
 }
 
 /// One `rank suit` card token with no surrounding whitespace.
@@ -334,52 +380,17 @@ fn suit(input: &mut &str) -> ModalResult<Suit> {
 /// hard failure rather than a signal for [`repeat`] to stop. Without the cut, `"2z3d4h"` would
 /// look to `repeat` like zero complete cards followed by trailing input, and the bad *suit*
 /// would be reported as a length problem.
-fn card_token(input: &mut &str) -> ModalResult<Card> {
+fn card_token(input: &mut &str) -> ModalResult<Card, CardError> {
     (rank, cut_err(suit))
         .map(|(rank, suit)| Card::new(rank, suit))
         .parse_next(input)
 }
 
-/// One card token, for the range grammar: the same rank and suit alphabets as [`card_token`],
+/// One card token, for the range grammar: the same [`rank`] and [`suit`] as [`card_token`],
 /// without the `cut_err`, so a failed card lets the grammar backtrack to its other
 /// alternatives (a combo token like `AKs` starts with a rank, too).
 pub(crate) fn card(input: &mut &str) -> winnow::Result<Card> {
-    (
-        one_of(RANKS).map(|c| Rank::try_from(c).expect("one_of(RANKS) yields a rank")),
-        one_of(SUITS).map(|c| Suit::try_from(c).expect("one_of(SUITS) yields a suit")),
-    )
+    (rank, suit)
         .map(|(rank, suit)| Card::new(rank, suit))
         .parse_next(input)
-}
-
-/// Run `parser` over the whole of `input`, mapping a failure onto [`CardParseError`].
-pub(crate) fn run<'i, O>(
-    mut parser: impl ModalParser<&'i str, O, ContextError>,
-    input: &'i str,
-) -> Result<O, CardParseError> {
-    parser
-        .parse(input)
-        .map_err(|err: ParseError<&str, ContextError>| {
-            let labelled = |name: &str| {
-                err.inner()
-                    .context()
-                    .any(|ctx| matches!(ctx, StrContext::Label(label) if *label == name))
-            };
-
-            // A byte offset, but always on a char boundary: every parser here consumes whole
-            // `char`s, so a failure lands at the start of the offending one.
-            let offending = input[err.offset()..].chars().next();
-
-            match offending {
-                // Nothing left to point at: the input ran out mid-token rather than containing
-                // a bad character, which is a shape problem however far through a token it
-                // stopped.
-                None => CardParseError::Length(input.to_string()),
-                Some(found) if labelled("Suit") => CardParseError::Suit(found.to_string()),
-                Some(found) if labelled("Rank") => CardParseError::Rank(found.to_string()),
-                // A character the grammar had no use for at all: trailing input past the last
-                // card.
-                Some(_) => CardParseError::Length(input.to_string()),
-            }
-        })
 }
