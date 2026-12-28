@@ -1,5 +1,11 @@
 # @spotlab/range
 
+## 0.3.1 — 2026-12-28
+
+### Patch changes
+
+- [508bd64](https://github.com/mAAdhaTTah/spotlab/commit/508bd64a696a1dfea6f47fe359972408b4fd69b5) `comboOf` and `parseRange` now reject a hand that names one card twice (`AsAs`) with a `SpotlabInputError`, instead of accepting it. The message for an invalid `comboOf` token now names the bad character (for example `Invalid rank: Z`).
+
 ## 0.3.0 — 2026-10-17
 
 ### Minor changes

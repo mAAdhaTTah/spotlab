@@ -1,5 +1,11 @@
 # @spotlab/hand-matrix
 
+## 0.5.1 — 2026-12-28
+
+### Patch changes
+
+- Updated dependencies: @spotlab/range (npm)@0.3.1
+
 ## 0.5.0 — 2026-10-17
 
 ### Minor changes
